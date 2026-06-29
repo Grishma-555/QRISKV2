@@ -7,9 +7,11 @@ import { useLanguage } from '../contexts/LanguageContext';
 interface ScanHistoryProps {
   results: ScanResult[];
   onSelectResult: (result: ScanResult) => void;
+  onDeleteEntry: (scanId: string) => void;
+  onClearAll: () => void;
 }
 
-const ScanHistory: React.FC<ScanHistoryProps> = ({ results, onSelectResult }) => {
+const ScanHistory: React.FC<ScanHistoryProps> = ({ results, onSelectResult, onDeleteEntry, onClearAll }) => {
   const { t } = useLanguage();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterLevel, setFilterLevel] = useState<ThreatLevel | 'all'>('all');
@@ -78,9 +80,8 @@ const ScanHistory: React.FC<ScanHistoryProps> = ({ results, onSelectResult }) =>
   };
 
   const clearHistory = () => {
-    if (confirm(t('clearHistoryConfirm'))) {
-      localStorage.removeItem('qrisk-history');
-      window.location.reload();
+    if (confirm(t('clearHistoryConfirm') || 'Are you sure you want to clear your scan history?')) {
+      onClearAll();
     }
   };
 
@@ -171,45 +172,57 @@ const ScanHistory: React.FC<ScanHistoryProps> = ({ results, onSelectResult }) =>
       ) : (
         <div className="space-y-4">
           {filteredResults.map((result) => (
-            <button
+            <div
               key={result.id}
-              onClick={() => onSelectResult(result)}
-              className="w-full bg-slate-800/50 backdrop-blur-lg rounded-xl p-6 border border-slate-700 hover:border-slate-600 transition-all text-left"
+              className="w-full bg-slate-800/50 backdrop-blur-lg rounded-xl p-6 border border-slate-700 hover:border-slate-600 transition-all text-left flex items-start justify-between group"
             >
-              <div className="flex items-start justify-between">
-                <div className="flex items-start space-x-4 flex-1 min-w-0">
-                  {getThreatIcon(result.threatAnalysis.level)}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center space-x-3 mb-2">
-                      <h3 className="text-lg font-semibold text-white truncate">
-                        {result.content.length > 60 
-                          ? `${result.content.substring(0, 60)}...` 
-                          : result.content
-                        }
-                      </h3>
-                      <div className={`px-2 py-1 rounded text-xs font-medium border ${getThreatColor(result.threatAnalysis.level)}`}>
-                        {t(result.threatAnalysis.level.toUpperCase())}
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-4 text-sm text-slate-400">
-                      <span>{format(new Date(result.timestamp), 'MMM dd, yyyy HH:mm')}</span>
-                      <span>{t('score')}: {result.threatAnalysis.score}/100</span>
-                      <span>{result.threatAnalysis.reasons.length} {t('findings')}</span>
+              <div 
+                onClick={() => onSelectResult(result)} 
+                className="flex items-start space-x-4 flex-1 min-w-0 cursor-pointer"
+              >
+                {getThreatIcon(result.threatAnalysis.level)}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center space-x-3 mb-2">
+                    <h3 className="text-lg font-semibold text-white truncate">
+                      {result.content.length > 60 
+                        ? `${result.content.substring(0, 60)}...` 
+                        : result.content
+                      }
+                    </h3>
+                    <div className={`px-2 py-1 rounded text-xs font-medium border ${getThreatColor(result.threatAnalysis.level)}`}>
+                      {t(result.threatAnalysis.level.toUpperCase())}
                     </div>
                   </div>
-                </div>
-                <div className="ml-4">
-                  <div className="text-right">
-                    <div className="text-2xl font-bold text-slate-300">
-                      {result.threatAnalysis.score}
-                    </div>
-                    <div className="text-xs text-slate-500">
-                      /100
-                    </div>
+                  <div className="flex items-center space-x-4 text-sm text-slate-400">
+                    <span>{format(new Date(result.timestamp), 'MMM dd, yyyy HH:mm')}</span>
+                    <span>{t('score')}: {result.threatAnalysis.score}/100</span>
+                    <span>{result.threatAnalysis.reasons.length} {t('findings')}</span>
                   </div>
                 </div>
               </div>
-            </button>
+              <div className="ml-4 flex items-center space-x-4">
+                <div className="text-right">
+                  <div className="text-2xl font-bold text-slate-300">
+                    {result.threatAnalysis.score}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    /100
+                  </div>
+                </div>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (confirm('Are you sure you want to delete this scan entry from your history?')) {
+                      onDeleteEntry(result.id);
+                    }
+                  }}
+                  className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-all"
+                  title="Delete scan entry"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           ))}
         </div>
       )}

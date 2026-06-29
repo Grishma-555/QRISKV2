@@ -1,20 +1,77 @@
 import { useState, useEffect } from 'react';
-import { Shield, Scan, History, Settings, CheckCircle, AlertTriangle, XCircle, Camera, Upload, Loader } from 'lucide-react';
+import { Shield, Scan, History, Settings, CheckCircle, AlertTriangle, XCircle, Camera, Upload, Loader, LogOut, Plus, Trash2 } from 'lucide-react';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import LanguageSelector from './components/LanguageSelector';
 import QRScanner from './components/QRScanner';
 import ThreatAnalysis from './components/ThreatAnalysis';
 import ScanHistory from './components/ScanHistory';
+import { LoginPage } from './components/Auth/LoginPage';
+import { SignUpPage } from './components/Auth/SignUpPage';
+import { ForgotPasswordPage } from './components/Auth/ForgotPasswordPage';
+import { GuestPage } from './components/Auth/GuestPage';
+import { AdminLoginPage } from './components/Auth/AdminLoginPage';
+import { SuperAdminPanel } from './components/SuperAdminPanel';
 import { ScanResult, ThreatLevel, Language } from './types';
-import { quickScan, deepScan } from './utils/threatAnalysis';
+import { quickScan, deepScan, getSafeDomains } from './utils/threatAnalysis';
 import { Browser } from '@capacitor/browser';
 
 function AppContent() {
   const { language, setLanguage, t } = useLanguage();
+  
+  const { user, isAuthenticated, isGuest, guestScanCount, incrementGuestScanCount, logout } = useAuth();
+  const [hash, setHash] = useState(() => window.location.hash || '#/login');
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setHash(window.location.hash || '#/login');
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  // Hash redirect route guards
+  useEffect(() => {
+    if (!isAuthenticated && !isGuest) {
+      if (hash !== '#/login' && hash !== '#/signup' && hash !== '#/forgot-password' && hash !== '#/guest' && hash !== '#/admin-login') {
+        window.location.hash = '#/login';
+      }
+    } else if (isGuest) {
+      if (hash === '#/history') {
+        window.location.hash = '#/scan';
+      }
+    }
+  }, [hash, isAuthenticated, isGuest]);
+
+  const [whitelist, setWhitelist] = useState<string[]>([]);
+  const [newDomain, setNewDomain] = useState('');
+
+  const handleAddDomain = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newDomain.trim().toLowerCase();
+    if (!clean) return;
+    if (whitelist.includes(clean)) return;
+    const updated = [...whitelist, clean];
+    setWhitelist(updated);
+    localStorage.setItem('qrisk-whitelist', JSON.stringify(updated));
+    setNewDomain('');
+  };
+
+  const handleRemoveDomain = (domain: string) => {
+    const updated = whitelist.filter(d => d !== domain);
+    setWhitelist(updated);
+    localStorage.setItem('qrisk-whitelist', JSON.stringify(updated));
+  };
+
+  useEffect(() => {
+    if (user?.role === 'admin' || user?.role === 'superadmin') {
+      setWhitelist(getSafeDomains());
+    }
+  }, [user, hash]);
+
   const [showLanguageSelector, setShowLanguageSelector] = useState(() => {
     return !localStorage.getItem('qrisk-language');
   });
-  const [activeTab, setActiveTab] = useState<'scan' | 'history' | 'settings'>('scan');
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
   const [currentResult, setCurrentResult] = useState<ScanResult | null>(null);
   const [scanMode, setScanMode] = useState<'camera' | 'upload' | 'text'>('camera');
@@ -28,22 +85,81 @@ function AppContent() {
   };
 
   useEffect(() => {
-    // Load scan history from localStorage
-    const savedHistory = localStorage.getItem('qrisk-history');
-    if (savedHistory) {
-      const parsedHistory = JSON.parse(savedHistory);
-      // Convert timestamp strings back to Date objects
-      const historyWithDates = parsedHistory.map((result: any) => ({
-        ...result,
-        timestamp: new Date(result.timestamp)
-      }));
-      setScanResults(historyWithDates);
+    if (user) {
+      const savedScansRaw = localStorage.getItem('qrisk-scans');
+      if (savedScansRaw) {
+        try {
+          const parsed = JSON.parse(savedScansRaw);
+          const userScans = parsed
+            .filter((item: any) => item.userId === user.email)
+            .map((item: any) => ({
+              ...item.scanResult,
+              timestamp: new Date(item.timestamp)
+            }));
+          setScanResults(userScans);
+        } catch {
+          setScanResults([]);
+        }
+      } else {
+        setScanResults([]);
+      }
+    } else if (isGuest) {
+      const guestHistoryRaw = sessionStorage.getItem('qrisk-history-guest');
+      if (guestHistoryRaw) {
+        try {
+          const parsed = JSON.parse(guestHistoryRaw);
+          const historyWithDates = parsed.map((result: any) => ({
+            ...result,
+            timestamp: new Date(result.timestamp)
+          }));
+          setScanResults(historyWithDates);
+        } catch {
+          setScanResults([]);
+        }
+      } else {
+        setScanResults([]);
+      }
+    } else {
+      setScanResults([]);
     }
-  }, []);
+  }, [user, isGuest]);
 
   if (showLanguageSelector) {
     return <LanguageSelector onLanguageSelect={handleLanguageSelect} />;
   }
+
+  // Auth Protector guards
+  if (!isAuthenticated && !isGuest) {
+    if (hash === '#/signup') return <SignUpPage />;
+    if (hash === '#/forgot-password') return <ForgotPasswordPage />;
+    if (hash === '#/guest') return <GuestPage />;
+    if (hash === '#/admin-login') return <AdminLoginPage />;
+    return <LoginPage />;
+  }
+
+  // Super Admin view protection guard
+  if (hash === '#/superadmin') {
+    if (user?.role === 'superadmin') {
+      return <SuperAdminPanel />;
+    } else {
+      return (
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 text-center">
+          <div className="max-w-md bg-slate-900 border border-slate-800 rounded-xl p-8 shadow-2xl">
+            <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
+            <h2 className="text-xl font-bold text-white mb-2">403 Access Denied</h2>
+            <p className="text-sm text-slate-400 mb-6 font-medium">You do not have permission to view the Super Admin control panel.</p>
+            <a href="#/scan" className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-semibold text-sm transition-all inline-block">
+              Return to Scanner
+            </a>
+          </div>
+        </div>
+      );
+    }
+  }
+
+  const isScanTab = hash === '#/scan' || hash === '#/login' || hash === '#/signup' || hash === '#/forgot-password' || hash === '#/guest';
+  const isHistoryTab = hash === '#/history' && !isGuest;
+  const isSettingsTab = hash === '#/settings';
 
   const handleScanResult = async (content: string) => {
     if (isScanning) return;
@@ -78,11 +194,38 @@ function AppContent() {
         };
 
         setCurrentResult(finalResult);
-        setScanResults(prev => {
-          const updated = [finalResult, ...prev];
-          localStorage.setItem('qrisk-history', JSON.stringify(updated.slice(0, 100))); // Keep last 100
-          return updated;
-        });
+
+        // Increment global scans counter for statistics
+        const globalCountRaw = localStorage.getItem('qrisk-total-scans-count');
+        const globalCount = globalCountRaw ? parseInt(globalCountRaw, 10) : 0;
+        localStorage.setItem('qrisk-total-scans-count', (globalCount + 1).toString());
+
+        if (user) {
+          const savedScansRaw = localStorage.getItem('qrisk-scans');
+          const centralScans = savedScansRaw ? JSON.parse(savedScansRaw) : [];
+          
+          const newRecord = {
+            scanId,
+            userId: user.email,
+            qrContent: url,
+            scanResult: finalResult,
+            timestamp: new Date().toISOString()
+          };
+          
+          const updatedCentral = [newRecord, ...centralScans];
+          localStorage.setItem('qrisk-scans', JSON.stringify(updatedCentral.slice(0, 1000)));
+          setScanResults(prev => [finalResult, ...prev]);
+        } else if (isGuest) {
+          const guestHistoryRaw = sessionStorage.getItem('qrisk-history-guest');
+          const guestScans = guestHistoryRaw ? JSON.parse(guestHistoryRaw) : [];
+          const updatedGuest = [finalResult, ...guestScans];
+          sessionStorage.setItem('qrisk-history-guest', JSON.stringify(updatedGuest.slice(0, 100)));
+          
+          setScanResults(prev => [finalResult, ...prev]);
+          incrementGuestScanCount();
+        }
+
+
 
         // 3. Automatic Redirection for SAFE URLs (Strict Flow)
         if (deepAnalysis.level === 'safe') {
@@ -120,6 +263,53 @@ function AppContent() {
     setIsScanning(false);
   };
 
+  const handleDeleteHistoryEntry = (scanId: string) => {
+    if (user) {
+      const savedScansRaw = localStorage.getItem('qrisk-scans');
+      if (savedScansRaw) {
+        try {
+          const centralScans = JSON.parse(savedScansRaw);
+          const updatedCentral = centralScans.filter((item: any) => !(item.userId === user.email && item.scanResult.id === scanId));
+          localStorage.setItem('qrisk-scans', JSON.stringify(updatedCentral));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      setScanResults(prev => prev.filter(r => r.id !== scanId));
+    } else if (isGuest) {
+      const guestHistoryRaw = sessionStorage.getItem('qrisk-history-guest');
+      if (guestHistoryRaw) {
+        try {
+          const guestScans = JSON.parse(guestHistoryRaw);
+          const updatedGuest = guestScans.filter((item: any) => item.id !== scanId);
+          sessionStorage.setItem('qrisk-history-guest', JSON.stringify(updatedGuest));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      setScanResults(prev => prev.filter(r => r.id !== scanId));
+    }
+  };
+
+  const handleClearHistory = () => {
+    if (user) {
+      const savedScansRaw = localStorage.getItem('qrisk-scans');
+      if (savedScansRaw) {
+        try {
+          const centralScans = JSON.parse(savedScansRaw);
+          const updatedCentral = centralScans.filter((item: any) => item.userId !== user.email);
+          localStorage.setItem('qrisk-scans', JSON.stringify(updatedCentral));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      setScanResults([]);
+    } else if (isGuest) {
+      sessionStorage.removeItem('qrisk-history-guest');
+      setScanResults([]);
+    }
+  };
+
   const getThreatIcon = (level: ThreatLevel) => {
     switch (level) {
       case 'safe':
@@ -143,7 +333,7 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 pb-16 md:pb-0">
       {/* Header */}
       <header className="bg-slate-800/50 backdrop-blur-lg border-b border-slate-700">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -160,21 +350,22 @@ function AppContent() {
 
             <nav className="hidden md:flex space-x-1">
               {[
-                { id: 'scan', label: t('scanner'), icon: Scan },
-                { id: 'history', label: t('history'), icon: History },
-                { id: 'settings', label: t('settings'), icon: Settings },
+                { id: '#/scan', label: t('scanner'), icon: Scan },
+                ...(!isGuest ? [{ id: '#/history', label: t('history'), icon: History }] : []),
+                { id: '#/settings', label: t('settings'), icon: Settings },
               ].map(({ id, label, icon: Icon }) => (
-                <button
+                <a
                   key={id}
-                  onClick={() => setActiveTab(id as any)}
-                  className={`flex items-center space-x-2 px-4 py-2 rounded-lg transition-all ${activeTab === id
-                    ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-700'
-                    }`}
+                  href={id}
+                  className={`flex items-center space-x-2 px-4 py-2 rounded-lg transition-all ${
+                    (id === '#/scan' && isScanTab) || (id === '#/history' && isHistoryTab) || (id === '#/settings' && isSettingsTab)
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-700'
+                  }`}
                 >
                   <Icon className="w-4 h-4" />
                   <span className="text-sm font-medium">{label}</span>
-                </button>
+                </a>
               ))}
             </nav>
           </div>
@@ -183,7 +374,7 @@ function AppContent() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {activeTab === 'scan' && (
+        {isScanTab && (
           <div className="space-y-8">
             {/* Scan Mode Toggle */}
             <div className="flex justify-center">
@@ -328,11 +519,16 @@ function AppContent() {
           </div>
         )}
 
-        {activeTab === 'history' && (
-          <ScanHistory results={scanResults} onSelectResult={setCurrentResult} />
+        {isHistoryTab && (
+          <ScanHistory 
+            results={scanResults} 
+            onSelectResult={setCurrentResult} 
+            onDeleteEntry={handleDeleteHistoryEntry}
+            onClearAll={handleClearHistory}
+          />
         )}
 
-        {activeTab === 'settings' && (
+        {isSettingsTab && (
           <div className="bg-slate-800/50 backdrop-blur-lg rounded-xl p-8 border border-slate-700 max-w-2xl mx-auto">
             <h2 className="text-2xl font-bold text-white mb-6">{t('settingsTitle')}</h2>
             <div className="space-y-6">
@@ -362,43 +558,108 @@ function AppContent() {
               <div>
                 <label className="flex items-center space-x-3">
                   <input type="checkbox" className="rounded bg-slate-700 border-slate-600" defaultChecked />
-                  <span className="text-slate-300">{t('autoBlockDangerous')}</span>
-                </label>
-              </div>
-              <div>
-                <label className="flex items-center space-x-3">
-                  <input type="checkbox" className="rounded bg-slate-700 border-slate-600" defaultChecked />
-                  <span className="text-slate-300">{t('saveHistoryLocally')}</span>
-                </label>
-              </div>
-              <div>
-                <label className="flex items-center space-x-3">
-                  <input type="checkbox" className="rounded bg-slate-700 border-slate-600" defaultChecked />
                   <span className="text-slate-300">{t('showDetailedExplanations')}</span>
                 </label>
               </div>
+
+              {/* Dynamic Whitelist Configuration (Admins/Superadmins only) */}
+              {(user?.role === 'admin' || user?.role === 'superadmin') && (
+                <div className="border-t border-slate-700/80 pt-6 mt-6">
+                  <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">Safe Domains Whitelist</h3>
+                  <form onSubmit={handleAddDomain} className="flex gap-2 mb-4">
+                    <input
+                      type="text"
+                      value={newDomain}
+                      onChange={(e) => setNewDomain(e.target.value)}
+                      placeholder="e.g. trusted.com"
+                      className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="submit"
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center space-x-1"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Add</span>
+                    </button>
+                  </form>
+                  <div className="max-h-36 overflow-y-auto border border-slate-700/80 rounded-lg divide-y divide-slate-800">
+                    {whitelist.map(domain => (
+                      <div key={domain} className="flex justify-between items-center px-4 py-2.5 text-sm">
+                        <span className="text-slate-300">{domain}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDomain(domain)}
+                          className="text-slate-500 hover:text-red-400 p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Profile card & logout control */}
+              <div className="border-t border-slate-700/80 pt-6 mt-6">
+                <h3 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">Account Profile</h3>
+                <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    {isGuest ? (
+                      <>
+                        <div className="text-sm font-bold text-slate-300">Logged in as Guest User</div>
+                        <p className="text-xs text-slate-500 mt-0.5">Scanned: {guestScanCount}/5 QR scans used. Register to scan unlimited URLs.</p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-sm font-bold text-slate-200">
+                          {user?.name} <span className="text-xs font-normal text-slate-400">({user?.email})</span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-1">
+                          Role: <span className="uppercase text-[9px] bg-slate-800 text-blue-400 border border-slate-700 px-2 py-0.5 rounded font-semibold">{user?.role}</span>
+                        </p>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={() => {
+                        logout();
+                        window.location.hash = '#/login';
+                      }}
+                      className="flex items-center space-x-2 bg-red-600/15 hover:bg-red-600 hover:text-white text-red-400 px-4 py-2 rounded-lg text-sm font-medium transition-all"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Log Out</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
         )}
       </main>
 
       {/* Mobile Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-800/95 backdrop-blur-lg border-t border-slate-700">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-slate-800/95 backdrop-blur-lg border-t border-slate-700 z-10">
         <div className="flex justify-around py-2">
           {[
-            { id: 'scan', label: t('scanner'), icon: Scan },
-            { id: 'history', label: t('history'), icon: History },
-            { id: 'settings', label: t('settings'), icon: Settings },
+            { id: '#/scan', label: t('scanner'), icon: Scan },
+            ...(!isGuest ? [{ id: '#/history', label: t('history'), icon: History }] : []),
+            { id: '#/settings', label: t('settings'), icon: Settings },
           ].map(({ id, label, icon: Icon }) => (
-            <button
+            <a
               key={id}
-              onClick={() => setActiveTab(id as any)}
-              className={`flex flex-col items-center space-y-1 px-4 py-2 ${activeTab === id ? 'text-blue-400' : 'text-slate-400'
-                }`}
+              href={id}
+              className={`flex flex-col items-center space-y-1 px-4 py-2 ${
+                (id === '#/scan' && isScanTab) || (id === '#/history' && isHistoryTab) || (id === '#/settings' && isSettingsTab)
+                  ? 'text-blue-400'
+                  : 'text-slate-400'
+              }`}
             >
               <Icon className="w-5 h-5" />
-              <span className="text-xs">{label}</span>
-            </button>
+              <span className="text-[10px]">{label}</span>
+            </a>
           ))}
         </div>
       </nav>
@@ -409,7 +670,9 @@ function AppContent() {
 function App() {
   return (
     <LanguageProvider>
-      <AppContent />
+      <AuthProvider>
+        <AppContent />
+      </AuthProvider>
     </LanguageProvider>
   );
 }

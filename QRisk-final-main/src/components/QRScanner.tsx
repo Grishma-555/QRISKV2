@@ -10,6 +10,7 @@ interface QRScannerProps {
 
 const QRScanner: React.FC<QRScannerProps> = ({ onScanResult, mode }) => {
   const { t } = useLanguage();
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [scanner, setScanner] = useState<QrScanner | null>(null);

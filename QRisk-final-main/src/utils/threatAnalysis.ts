@@ -37,17 +37,65 @@ function computeShannonEntropy(str: string): number {
   return entropy;
 }
 
-const SAFE_DOMAINS = [
+const DEFAULT_SAFE_DOMAINS = [
   'google.com', 'youtube.com', 'facebook.com', 'twitter.com', 'instagram.com',
   'linkedin.com', 'github.com', 'stackoverflow.com', 'wikipedia.org',
   'amazon.com', 'apple.com', 'microsoft.com', 'netflix.com', 'spotify.com',
   'snapchat.com', 'q-r.to',
 ];
 
+export function getSafeDomains(): string[] {
+  if (typeof localStorage === 'undefined') {
+    return DEFAULT_SAFE_DOMAINS;
+  }
+  const stored = localStorage.getItem('qrisk-whitelist');
+  if (stored) {
+    try {
+      return JSON.parse(stored);
+    } catch {
+      return DEFAULT_SAFE_DOMAINS;
+    }
+  }
+  localStorage.setItem('qrisk-whitelist', JSON.stringify(DEFAULT_SAFE_DOMAINS));
+  return DEFAULT_SAFE_DOMAINS;
+}
+
 import { predictMaliciousProbability } from './modelInference';
+
+export function checkMaliciousDatabase(url: string): { isMalicious: boolean; threatCategory: string; verificationDate: string } | null {
+  if (typeof localStorage === 'undefined') return null;
+  const dbRaw = localStorage.getItem('qrisk-malicious-database');
+  if (!dbRaw) return null;
+  try {
+    const db = JSON.parse(dbRaw);
+    const match = db.find((item: any) => {
+      const itemUrl = (item.qrContent || '').trim().toLowerCase();
+      const targetUrl = url.trim().toLowerCase();
+      return itemUrl === targetUrl;
+    });
+    return match ? { isMalicious: true, threatCategory: match.threatCategory, verificationDate: match.verificationDate } : null;
+  } catch {
+    return null;
+  }
+}
 
 // Basic heuristic analysis (Fast)
 export function quickScan(content: string): ThreatAnalysis {
+  const maliciousMatch = checkMaliciousDatabase(content);
+  if (maliciousMatch) {
+    return {
+      level: 'dangerous',
+      score: 100,
+      reasons: ['Warning: This QR code has been reported and verified as potentially malicious. Proceed with caution.'],
+      recommendation: `DO NOT visit this link. This QR code was blacklisted due to ${maliciousMatch.threatCategory || 'malicious activity'} on ${new Date(maliciousMatch.verificationDate).toLocaleDateString()}.`,
+      details: {
+        reputation: 'Malicious',
+        suspiciousPatterns: ['Verified Malicious QR Code'],
+        mlScore: 100
+      }
+    };
+  }
+
   const isURL = content.startsWith('http://') || content.startsWith('https://');
 
   if (!isURL) {
@@ -60,6 +108,21 @@ export function quickScan(content: string): ThreatAnalysis {
 
 // Deep analysis including ML (Async/Slower)
 export async function deepScan(content: string): Promise<ThreatAnalysis> {
+  const maliciousMatch = checkMaliciousDatabase(content);
+  if (maliciousMatch) {
+    return {
+      level: 'dangerous',
+      score: 100,
+      reasons: ['Warning: This QR code has been reported and verified as potentially malicious. Proceed with caution.'],
+      recommendation: `DO NOT visit this link. This QR code was blacklisted due to ${maliciousMatch.threatCategory || 'malicious activity'} on ${new Date(maliciousMatch.verificationDate).toLocaleDateString()}.`,
+      details: {
+        reputation: 'Malicious',
+        suspiciousPatterns: ['Verified Malicious QR Code'],
+        mlScore: 100
+      }
+    };
+  }
+
   const isURL = content.startsWith('http://') || content.startsWith('https://');
   if (!isURL) return analyzeNonURL(content);
 
@@ -113,6 +176,42 @@ async function analyzeMultiSignal(url: string): Promise<ThreatAnalysis> {
   const redirectInfo = await followRedirects(normalizedUrl);
   const finalUrl = redirectInfo.chain[redirectInfo.chain.length - 1];
   const urlFeatures = extractURLFeatures(finalUrl);
+
+  // Whitelist bypass checks
+  const isTrusted = getSafeDomains().some(domain => urlFeatures.domain.endsWith(domain));
+  if (isTrusted) {
+    return {
+      level: 'safe',
+      score: 0,
+      reasons: ['Domain is verified as a known trusted source'],
+      recommendation: getRecommendation('safe', true),
+      details: {
+        urlFeatures,
+        mlScore: 0,
+        mlConfidence: 0,
+        multiSignal: {
+          ml_probability: 0,
+          original_url: url,
+          normalized_url: normalizedUrl,
+          final_url: finalUrl,
+          redirect_chain: redirectInfo.chain,
+          redirect_depth: redirectInfo.depth,
+          domain_age_days: 5000,
+          entropy_score: computeShannonEntropy(finalUrl),
+          tld_flag: false,
+          intermediate_challenge_detected: false,
+          phishing_keyword_score: 0,
+          protocol_score: 0,
+          typosquatting_detected: false,
+          typosquatting_score: 0,
+          typosquatting_prob: 0,
+          dataset_match: false,
+          final_risk_score: 0,
+          classification: 'safe'
+        }
+      }
+    };
+  }
 
   const mlProb = predictMaliciousProbability(finalUrl);
   const domainAge = mockGetDomainAge(urlFeatures.domain);
@@ -270,7 +369,7 @@ async function scanLandingPage(url: string): Promise<{ challengeDetected: boolea
 
 function mockGetDomainAge(domain: string): number {
   // Safe well-known domains are old
-  if (SAFE_DOMAINS.some(d => domain.endsWith(d))) return 5000;
+  if (getSafeDomains().some(d => domain.endsWith(d))) return 5000;
   // Others might be freshly registered in simulation
   return domain.includes('phish') || domain.includes('scam') ? 15 : 200;
 }
@@ -412,7 +511,7 @@ function analyzeURL(url: string, useML: boolean = true): ThreatAnalysis {
   }
 
   // 9. Known Good Domains (Decisive Safety Factor)
-  const isTrusted = SAFE_DOMAINS.some(domain => urlFeatures.domain.endsWith(domain));
+  const isTrusted = getSafeDomains().some(domain => urlFeatures.domain.endsWith(domain));
   if (isTrusted) {
     score = 0; // Reset score
     strongIndicators = 0;

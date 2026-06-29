@@ -88,3 +88,58 @@ export interface LanguageContextType {
   setLanguage: (lang: Language) => void;
   t: (key: string) => string;
 }
+
+export type UserRole = 'guest' | 'user' | 'admin' | 'superadmin';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  passwordHash?: string;
+  status?: 'active' | 'blocked';
+  createdDate: string;
+}
+
+export interface ScanRecord {
+  scanId: string;
+  userId: string; // User email or 'guest'
+  qrContent: string;
+  scanResult: ThreatAnalysis;
+  timestamp: string;
+}
+
+export interface QRReport {
+  reportId: string;
+  userId: string;
+  reporterName: string;
+  qrContent: string;
+  reportReason: string;
+  comments?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedDate: string;
+}
+
+export interface MaliciousQR {
+  qrContent: string;
+  threatCategory: string;
+  verificationDate: string;
+  verifiedByAdmin: string;
+}
+
+export interface AuthContextType {
+  user: User | null;
+  isAuthenticated: boolean;
+  isGuest: boolean;
+  guestScanCount: number;
+  login: (email: string, password: string, isAdminFlow?: boolean) => Promise<{ success: boolean; error?: string }>;
+  signup: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => void;
+  setGuestMode: () => void;
+  incrementGuestScanCount: () => void;
+  sendResetCode: (email: string) => Promise<{ success: boolean; code?: string; error?: string }>;
+  resetPassword: (email: string, resetCode: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  usersList: User[];
+  updateUserRole: (email: string, role: UserRole) => void;
+  deleteUser: (email: string) => void;
+}
