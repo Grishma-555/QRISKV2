@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 // @ts-ignore
 import CryptoJS from 'crypto-js';
 import { User, UserRole, AuthContextType } from '../types';
+import { notifyDbUpdate } from '../utils/dbEvents';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -223,6 +224,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     db.push(newUser);
     localStorage.setItem('qrisk-users', JSON.stringify(db));
     setUsersList(db);
+    notifyDbUpdate('qrisk-users');
 
     // Auto log in after signup
     const sessionUser: User = {
@@ -243,16 +245,23 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setUser(null);
     setIsGuest(false);
     setGuestScanCount(0);
+    const guestId = sessionStorage.getItem('qrisk-guest-id');
+    if (guestId) {
+      sessionStorage.removeItem(`qrisk-history_${guestId}`);
+    }
     sessionStorage.removeItem('qrisk-guest-mode');
     sessionStorage.removeItem('qrisk-guest-scans-count');
     sessionStorage.removeItem('qrisk-history-guest');
+    sessionStorage.removeItem('qrisk-guest-id');
   };
 
   const setGuestMode = () => {
     setIsGuest(true);
     setUser(null);
     setGuestScanCount(0);
+    const newGuestId = `guest_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     sessionStorage.setItem('qrisk-guest-mode', 'true');
+    sessionStorage.setItem('qrisk-guest-id', newGuestId);
     sessionStorage.setItem('qrisk-guest-scans-count', '0');
     sessionStorage.removeItem('qrisk-history-guest');
   };
@@ -321,6 +330,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       db[index].role = role;
       localStorage.setItem('qrisk-users', JSON.stringify(db));
       setUsersList(db);
+      notifyDbUpdate('qrisk-users');
 
       // If updating role of currently logged in user, sync session
       if (user && user.email.toLowerCase() === email.toLowerCase()) {
@@ -338,6 +348,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
     localStorage.setItem('qrisk-users', JSON.stringify(updated));
     setUsersList(updated);
+    notifyDbUpdate('qrisk-users');
 
     // If deleting currently logged in user, log them out
     if (user && user.email.toLowerCase() === email.toLowerCase()) {

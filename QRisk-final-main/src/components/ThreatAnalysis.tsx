@@ -3,6 +3,7 @@ import { AlertTriangle, XCircle, CheckCircle, ExternalLink, Eye, EyeOff, FileJso
 import { ScanResult, ThreatLevel } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
 import { Browser } from '@capacitor/browser';
+import { notifyDbUpdate } from '../utils/dbEvents';
 import { useAuth } from '../contexts/AuthContext';
 
 interface ThreatAnalysisProps {
@@ -416,6 +417,7 @@ const ThreatAnalysis: React.FC<ThreatAnalysisProps> = ({ result }) => {
                   };
 
                   localStorage.setItem('qrisk-reported-qrs', JSON.stringify([newReport, ...list]));
+                  notifyDbUpdate('qrisk-reported-qrs');
                   alert('Thank you! This QR code has been reported and will be verified by a Super Admin.');
                   setIsReportModalOpen(false);
                   setReportComments('');

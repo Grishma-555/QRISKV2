@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { getSafeDomains } from '../utils/threatAnalysis';
+import { notifyDbUpdate, DB_UPDATE_EVENT } from '../utils/dbEvents';
 import { 
   BarChart3, ShieldAlert, ShieldCheck, ListFilter, Users, 
   Trash2, Plus, Search, LogOut, ArrowLeft, Cpu, Activity, RefreshCw, UserMinus, ShieldAlert as BlockIcon, ShieldCheck as UnblockIcon, AlertOctagon
@@ -73,15 +74,37 @@ export const SuperAdminPanel: React.FC = () => {
   useEffect(() => {
     loadData();
     
-    // Server metrics ticker
+    // Server metrics ticker & database sync
     const interval = setInterval(() => {
       setSystemLoad({
         cpu: Math.floor(Math.random() * 10) + 8,
         ram: Math.floor(Math.random() * 3) + 40,
       });
-    }, 4500);
+      loadData();
+    }, 3000);
 
-    return () => clearInterval(interval);
+    // Sync when storage is updated in ANOTHER tab/window (native event)
+    const handleStorageChange = (e: StorageEvent) => {
+      if (
+        e.key === 'qrisk-users' ||
+        e.key === 'qrisk-reported-qrs' ||
+        e.key === 'qrisk-malicious-database' ||
+        e.key === 'qrisk-scans'
+      ) {
+        loadData();
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
+    // Sync when storage is updated in the SAME tab (custom event)
+    const handleDbUpdate = () => loadData();
+    window.addEventListener(DB_UPDATE_EVENT, handleDbUpdate);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener(DB_UPDATE_EVENT, handleDbUpdate);
+    };
   }, []);
 
   const handleAddDomain = (e: React.FormEvent) => {
@@ -97,6 +120,7 @@ export const SuperAdminPanel: React.FC = () => {
     const updated = [...whitelist, cleanDomain];
     setWhitelist(updated);
     localStorage.setItem('qrisk-whitelist', JSON.stringify(updated));
+    notifyDbUpdate('qrisk-whitelist');
     setNewDomain('');
   };
 
@@ -104,6 +128,7 @@ export const SuperAdminPanel: React.FC = () => {
     const updated = whitelist.filter(d => d !== domainToRemove);
     setWhitelist(updated);
     localStorage.setItem('qrisk-whitelist', JSON.stringify(updated));
+    notifyDbUpdate('qrisk-whitelist');
   };
 
   const handleRoleChange = (email: string, role: UserRole) => {
@@ -136,13 +161,14 @@ export const SuperAdminPanel: React.FC = () => {
     if (idx !== -1) {
       db[idx].status = db[idx].status === 'blocked' ? 'active' : 'blocked';
       localStorage.setItem('qrisk-users', JSON.stringify(db));
+      notifyDbUpdate('qrisk-users');
       loadData();
     }
   };
 
   const handleClearLogs = () => {
     if (window.confirm('Clear all system audit logs?')) {
-      localStorage.removeItem('qrisk-history');
+      localStorage.removeItem('qrisk-scans');
       setScanLogs([]);
     }
   };
@@ -152,6 +178,7 @@ export const SuperAdminPanel: React.FC = () => {
     const updatedReports = reportedQRs.map(r => r.id === id ? { ...r, status: 'approved' as const } : r);
     setReportedQRs(updatedReports);
     localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
+    notifyDbUpdate('qrisk-reported-qrs');
 
     const dbRaw = localStorage.getItem('qrisk-malicious-database');
     const db = dbRaw ? JSON.parse(dbRaw) : [];
@@ -165,6 +192,7 @@ export const SuperAdminPanel: React.FC = () => {
       const updatedDB = [...db, newEntry];
       localStorage.setItem('qrisk-malicious-database', JSON.stringify(updatedDB));
       setMaliciousDB(updatedDB);
+      notifyDbUpdate('qrisk-malicious-database');
     }
     alert('Report approved! URL has been added to the Malicious QR Database and blocked globally.');
   };
@@ -173,6 +201,7 @@ export const SuperAdminPanel: React.FC = () => {
     const updatedReports = reportedQRs.map(r => r.id === id ? { ...r, status: 'rejected' as const } : r);
     setReportedQRs(updatedReports);
     localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
+    notifyDbUpdate('qrisk-reported-qrs');
     alert('Report rejected.');
   };
 
@@ -181,6 +210,7 @@ export const SuperAdminPanel: React.FC = () => {
       const updatedReports = reportedQRs.filter(r => r.id !== id);
       setReportedQRs(updatedReports);
       localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
+      notifyDbUpdate('qrisk-reported-qrs');
     }
   };
 
@@ -204,6 +234,7 @@ export const SuperAdminPanel: React.FC = () => {
     const updated = [...maliciousDB, newEntry];
     setMaliciousDB(updated);
     localStorage.setItem('qrisk-malicious-database', JSON.stringify(updated));
+    notifyDbUpdate('qrisk-malicious-database');
     setNewMaliciousUrl('');
     alert('URL manually blacklisted.');
   };
@@ -213,6 +244,7 @@ export const SuperAdminPanel: React.FC = () => {
       const updated = maliciousDB.filter(item => item.qrContent !== urlToRemove);
       setMaliciousDB(updated);
       localStorage.setItem('qrisk-malicious-database', JSON.stringify(updated));
+      notifyDbUpdate('qrisk-malicious-database');
     }
   };
 
@@ -460,6 +492,9 @@ export const SuperAdminPanel: React.FC = () => {
                           <td className="px-5 py-3">
                             <div className="font-semibold text-slate-200">{u.name} {isSelf && <span className="text-xs text-blue-400 font-normal ml-1">(You)</span>}</div>
                             <div className="text-xs text-slate-500 mt-0.5">{u.email}</div>
+                            <div className="text-[11px] text-slate-400 mt-1">
+                              Registered: {u.createdDate ? new Date(u.createdDate).toLocaleDateString() : 'N/A'}
+                            </div>
                           </td>
                           <td className="px-5 py-3 text-center">
                             <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
