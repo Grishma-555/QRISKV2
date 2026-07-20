@@ -140,98 +140,98 @@ const ThreatAnalysis: React.FC<ThreatAnalysisProps> = ({ result }) => {
       </div>
 
       {/* Actions */}
-      {isURL && (
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={handleOpenUrl}
-            disabled={threatAnalysis.level === 'dangerous'}
-            className={`flex items-center space-x-2 px-6 py-2 rounded-lg font-bold transition-all ${threatAnalysis.level === 'dangerous'
-              ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
-              : threatAnalysis.level === 'warning'
-                ? 'bg-yellow-600 hover:bg-yellow-700 text-white shadow-lg'
-                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-lg'
-              }`}
-          >
-            <ExternalLink className="w-4 h-4" />
-            <span>
-              {threatAnalysis.level === 'dangerous'
-                ? t('blocked')
-                : isRedirected
-                  ? `${t('visitSite')} (${threatAnalysis.details.urlFeatures?.domain})`
-                  : t('visitSite')}
-            </span>
-          </button>
+      <div className="flex flex-wrap gap-3">
+        {isURL && (
+          <>
+            <button
+              onClick={handleOpenUrl}
+              disabled={threatAnalysis.level === 'dangerous'}
+              className={`flex items-center space-x-2 px-6 py-2 rounded-lg font-bold transition-all ${threatAnalysis.level === 'dangerous'
+                ? 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                : threatAnalysis.level === 'warning'
+                  ? 'bg-yellow-600 hover:bg-yellow-700 text-white shadow-lg'
+                  : 'bg-blue-600 hover:bg-blue-700 text-white shadow-lg'
+                }`}
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>
+                {threatAnalysis.level === 'dangerous'
+                  ? t('blocked')
+                  : isRedirected
+                    ? `${t('visitSite')} (${threatAnalysis.details.urlFeatures?.domain})`
+                    : t('visitSite')}
+              </span>
+            </button>
 
-          <button
-            onClick={() => setShowDetails(!showDetails)}
-            className={`flex items-center space-x-2 px-4 py-2 rounded-lg font-medium transition-colors ${showDetails ? 'bg-slate-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-200'
-              }`}
-          >
-            {showDetails ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            <span>{showDetails ? t('hideTechnicalDetails') : t('viewTechnicalDetails')}</span>
-          </button>
+            <button
+              onClick={() => setShowDetails(!showDetails)}
+              className={`flex items-center space-x-2 px-4 py-2 rounded-lg font-medium transition-colors ${showDetails ? 'bg-slate-500 text-white' : 'bg-slate-700 hover:bg-slate-600 text-slate-200'
+                }`}
+            >
+              {showDetails ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <span>{showDetails ? t('hideTechnicalDetails') : t('viewTechnicalDetails')}</span>
+            </button>
 
-          <button
-            onClick={() => {
-              const ms = threatAnalysis.details.multiSignal;
-              const report = {
-                scanId: result.id,
-                timestamp: result.timestamp,
-                urls: {
-                  original: ms?.original_url,
-                  normalized: ms?.normalized_url,
-                  final: ms?.final_url
-                },
-                threatLevel: threatAnalysis.level,
-                riskScore: threatAnalysis.score,
-                scoringBreakdown: {
-                  mlPhishing: ms?.ml_probability,
-                  domainAge: ms?.domain_age_days,
-                  urlEntropy: ms?.entropy_score,
-                  redirectHops: ms?.redirect_depth,
-                  protocolScore: ms?.protocol_score,
-                  htmlRisk: ms?.phishing_keyword_score,
-                  tldRisk: ms?.tld_flag ? 'High' : 'Low',
-                  typosquattingMatch: ms?.dataset_match ? 'Detected' : 'None'
-                },
-                redirectChain: ms?.redirect_chain,
-                indicators: threatAnalysis.reasons
-              };
-              const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `qrisk-technical-audit-${Date.now()}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
-            className="flex items-center space-x-2 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors border border-slate-600"
-          >
-            <FileJson className="w-4 h-4" />
-            <span>{t('exportAuditReport')}</span>
-          </button>
-
-          {user && (
             <button
               onClick={() => {
-                const reportedRaw = localStorage.getItem('qrisk-reported-qrs');
-                const list = reportedRaw ? JSON.parse(reportedRaw) : [];
-                
-                const exists = list.some((item: any) => item.url === content && item.status === 'pending');
-                if (exists) {
-                  alert('This QR code is already reported and under review by administrators.');
-                  return;
-                }
-                setIsReportModalOpen(true);
+                const ms = threatAnalysis.details.multiSignal;
+                const report = {
+                  scanId: result.id,
+                  timestamp: result.timestamp,
+                  urls: {
+                    original: ms?.original_url,
+                    normalized: ms?.normalized_url,
+                    final: ms?.final_url
+                  },
+                  threatLevel: threatAnalysis.level,
+                  riskScore: threatAnalysis.score,
+                  scoringBreakdown: {
+                    mlPhishing: ms?.ml_probability,
+                    domainAge: ms?.domain_age_days,
+                    urlEntropy: ms?.entropy_score,
+                    redirectHops: ms?.redirect_depth,
+                    protocolScore: ms?.protocol_score,
+                    htmlRisk: ms?.phishing_keyword_score,
+                    tldRisk: ms?.tld_flag ? 'High' : 'Low',
+                    typosquattingMatch: ms?.dataset_match ? 'Detected' : 'None'
+                  },
+                  redirectChain: ms?.redirect_chain,
+                  indicators: threatAnalysis.reasons
+                };
+                const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `qrisk-technical-audit-${Date.now()}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
               }}
-              className="flex items-center space-x-2 px-4 py-2 bg-red-600/20 hover:bg-red-600/30 hover:text-red-300 text-red-400 rounded-lg font-medium transition-colors border border-red-500/30"
+              className="flex items-center space-x-2 px-4 py-2 bg-slate-800/80 hover:bg-slate-700 text-slate-300 rounded-lg font-medium transition-colors border border-slate-600"
             >
-              <AlertTriangle className="w-4 h-4 text-red-400" />
-              <span>Report QR Code</span>
+              <FileJson className="w-4 h-4" />
+              <span>{t('exportAuditReport')}</span>
             </button>
-          )}
-        </div>
-      )}
+          </>
+        )}
+
+        <button
+          onClick={() => {
+            const reportedRaw = localStorage.getItem('qrisk-reported-qrs');
+            const list = reportedRaw ? JSON.parse(reportedRaw) : [];
+            
+            const exists = list.some((item: any) => item.url === content && item.status === 'pending');
+            if (exists) {
+              alert('This QR code is already reported and under review by administrators.');
+              return;
+            }
+            setIsReportModalOpen(true);
+          }}
+          className="flex items-center space-x-2 px-4 py-2 bg-red-600/20 hover:bg-red-600/30 hover:text-red-300 text-red-400 rounded-lg font-medium transition-colors border border-red-500/30"
+        >
+          <AlertTriangle className="w-4 h-4 text-red-400" />
+          <span>Report QR Code</span>
+        </button>
+      </div>
 
       {/* Expanded Details - Audit Mode */}
       {showDetails && (
@@ -408,12 +408,15 @@ const ThreatAnalysis: React.FC<ThreatAnalysisProps> = ({ result }) => {
                   const newReport = {
                     id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
                     url: content,
-                    reportedBy: user?.email || '',
-                    reporterName: user?.name || 'Standard User',
+                    reportedBy: user?.email || 'guest@qrisk.com',
+                    reporterName: user?.name || 'Guest User',
                     timestamp: new Date().toISOString(),
                     status: 'pending',
                     reportReason,
-                    comments: reportComments.trim()
+                    comments: reportComments.trim(),
+                    threatLevel: threatAnalysis.level,
+                    riskScore: threatAnalysis.score,
+                    reasons: threatAnalysis.reasons
                   };
 
                   localStorage.setItem('qrisk-reported-qrs', JSON.stringify([newReport, ...list]));

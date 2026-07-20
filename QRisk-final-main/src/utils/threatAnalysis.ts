@@ -16,7 +16,7 @@ const SUSPICIOUS_PATTERNS = {
     'phishing', 'malware', 'virus', 'scam', 'free-money', 'urgent-action',
     'verify-account', 'suspended-account', 'click-here', 'limited-time',
     'congratulations', 'winner', 'lottery', 'inheritance', 'tax-refund',
-    'login', 'password', 'verify', 'account', 'update', 'confirm', 'security alert', 'otp', '2fa'
+    '2fa'
   ],
   suspiciousTLDs: ['.tk', '.ml', '.ga', '.cf', '.gq', '.xyz', '.top', '.click', '.live', '.shop', '.download', '.exe'],
   ipPattern: /^https?:\/\/(?:\d{1,3}\.){3}\d{1,3}/,

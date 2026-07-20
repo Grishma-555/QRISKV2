@@ -17,6 +17,9 @@ interface ReportedQR {
   status: 'pending' | 'approved' | 'rejected';
   reportReason?: string;
   comments?: string;
+  threatLevel?: ThreatLevel;
+  riskScore?: number;
+  reasons?: string[];
 }
 
 export const SuperAdminPanel: React.FC = () => {
@@ -30,6 +33,7 @@ export const SuperAdminPanel: React.FC = () => {
   const [scanLogs, setScanLogs] = useState<ScanResult[]>([]);
   const [reportedQRs, setReportedQRs] = useState<ReportedQR[]>([]);
   const [maliciousDB, setMaliciousDB] = useState<any[]>([]);
+  const [selectedReport, setSelectedReport] = useState<ReportedQR | null>(null);
   
   const [newMaliciousUrl, setNewMaliciousUrl] = useState('');
   const [newMaliciousCategory, setNewMaliciousCategory] = useState('Phishing / Scam');
@@ -615,6 +619,12 @@ export const SuperAdminPanel: React.FC = () => {
                           </td>
                           <td className="px-5 py-3 text-center">
                             <div className="flex items-center justify-center space-x-2">
+                              <button
+                                onClick={() => setSelectedReport(report)}
+                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded text-xs transition-colors"
+                              >
+                                Details
+                              </button>
                               {report.status === 'pending' && (
                                 <>
                                   <button
@@ -856,6 +866,135 @@ export const SuperAdminPanel: React.FC = () => {
           )}
         </main>
       </div>
+
+      {selectedReport && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-6 shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+              <h3 className="text-lg font-bold text-white flex items-center space-x-2">
+                <ShieldAlert className="w-5 h-5 text-red-500" />
+                <span>Report Investigation Details</span>
+              </h3>
+              <button
+                onClick={() => setSelectedReport(null)}
+                className="text-slate-400 hover:text-white transition-colors font-bold text-lg"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
+              <div>
+                <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reported Content / URL</label>
+                <code className="block text-xs bg-slate-950 border border-slate-850 p-3 rounded-lg text-red-400 break-all font-mono mt-1">
+                  {selectedReport.url}
+                </code>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reporter</label>
+                  <div className="text-sm font-semibold text-slate-200 mt-1">{selectedReport.reporterName || 'Guest User'}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">{selectedReport.reportedBy}</div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Date & Time</label>
+                  <div className="text-sm font-semibold text-slate-200 mt-1">
+                    {new Date(selectedReport.timestamp).toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reason</label>
+                  <div className="text-sm font-semibold text-slate-200 mt-1">{selectedReport.reportReason || 'Phishing / Scam'}</div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Scan Threat Score</label>
+                  <div className="flex items-center space-x-2 mt-1">
+                    <span className={`text-sm font-bold ${
+                      selectedReport.riskScore !== undefined && selectedReport.riskScore > 75 
+                        ? 'text-red-500' 
+                        : selectedReport.riskScore !== undefined && selectedReport.riskScore > 40 
+                          ? 'text-yellow-500' 
+                          : 'text-green-500'
+                    }`}>
+                      {selectedReport.riskScore !== undefined ? `${selectedReport.riskScore}/100` : '0/100'}
+                    </span>
+                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase border ${
+                      selectedReport.threatLevel === 'dangerous'
+                        ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                        : selectedReport.threatLevel === 'warning'
+                          ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
+                          : 'bg-green-500/10 text-green-400 border-green-500/20'
+                    }`}>
+                      {selectedReport.threatLevel || 'SAFE'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {selectedReport.comments && (
+                <div className="border-t border-slate-800 pt-4">
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reporter Comments</label>
+                  <div className="text-xs bg-slate-950 p-3 rounded-lg border border-slate-850 mt-1 italic text-slate-300">
+                    "{selectedReport.comments}"
+                  </div>
+                </div>
+              )}
+
+              {selectedReport.reasons && selectedReport.reasons.length > 0 && (
+                <div className="border-t border-slate-800 pt-4 space-y-2">
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Detected Threat Indicators</label>
+                  <div className="space-y-1.5 mt-1">
+                    {selectedReport.reasons.map((reason, idx) => (
+                      <div key={idx} className="flex items-start space-x-2 bg-slate-950/40 p-2 rounded border border-slate-850 text-xs text-slate-400">
+                        <span className="text-yellow-500 shrink-0">⚠️</span>
+                        <span>{reason}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 border-t border-slate-800 pt-4">
+              <button
+                type="button"
+                onClick={() => setSelectedReport(null)}
+                className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-lg text-xs font-semibold transition-all"
+              >
+                Close
+              </button>
+              {selectedReport.status === 'pending' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleAcceptReport(selectedReport.id, selectedReport.url, selectedReport.reportReason);
+                      setSelectedReport(null);
+                    }}
+                    className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2.5 rounded-lg text-xs font-semibold transition-all border border-red-500/30"
+                  >
+                    Approve & Block
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRejectReport(selectedReport.id);
+                      setSelectedReport(null);
+                    }}
+                    className="flex-1 bg-slate-750 hover:bg-slate-700 text-slate-200 py-2.5 rounded-lg text-xs font-semibold transition-all border border-slate-650"
+                  >
+                    Reject
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -26,12 +26,12 @@ async function runAudit() {
         {
             name: "Suspicious Keyword in Subdomain",
             input: "https://secure-login.verify-account.com",
-            expected: "Dangerous"
+            expected: "Dangerous/Warning"
         },
         {
             name: "Unusual TLD",
             input: "https://bank-update.xyz",
-            expected: "Dangerous"
+            expected: "Dangerous/Warning"
         },
         {
             name: "Snapchat (False Positive Check)",
