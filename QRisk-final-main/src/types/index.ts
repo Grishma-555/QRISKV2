@@ -81,7 +81,7 @@ export interface DatabaseEntry {
   source?: string;
 }
 
-export type Language = 'en' | 'ne';
+export type Language = 'en';
 
 export interface LanguageContextType {
   language: Language;

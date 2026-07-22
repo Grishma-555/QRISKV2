@@ -12,6 +12,7 @@ interface ReportedQR {
   id: string;
   url: string;
   reportedBy: string;
+  reporterEmail?: string;
   reporterName?: string;
   timestamp: string;
   status: 'pending' | 'approved' | 'rejected';
@@ -20,6 +21,14 @@ interface ReportedQR {
   threatLevel?: ThreatLevel;
   riskScore?: number;
   reasons?: string[];
+}
+
+interface GroupedReport {
+  url: string;
+  reportCount: number;
+  uniqueReportersCount: number;
+  status: 'pending' | 'approved' | 'rejected';
+  reports: ReportedQR[];
 }
 
 export const SuperAdminPanel: React.FC = () => {
@@ -33,13 +42,18 @@ export const SuperAdminPanel: React.FC = () => {
   const [scanLogs, setScanLogs] = useState<ScanResult[]>([]);
   const [reportedQRs, setReportedQRs] = useState<ReportedQR[]>([]);
   const [maliciousDB, setMaliciousDB] = useState<any[]>([]);
-  const [selectedReport, setSelectedReport] = useState<ReportedQR | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<GroupedReport | null>(null);
   
   const [newMaliciousUrl, setNewMaliciousUrl] = useState('');
   const [newMaliciousCategory, setNewMaliciousCategory] = useState('Phishing / Scam');
   
   const [searchQuery, setSearchQuery] = useState('');
-  const [systemLoad, setSystemLoad] = useState({ cpu: 14, ram: 41 });
+  const [sortBy, setSortBy] = useState<string>('most-reported');
+  const [activeConfirmation, setActiveConfirmation] = useState<{
+    type: 'approve' | 'reject' | 'delete';
+    url: string;
+    threatCategory?: string;
+  } | null>(null);
 
   const loadData = () => {
     // Load Whitelist
@@ -78,12 +92,8 @@ export const SuperAdminPanel: React.FC = () => {
   useEffect(() => {
     loadData();
     
-    // Server metrics ticker & database sync
+    // Database sync
     const interval = setInterval(() => {
-      setSystemLoad({
-        cpu: Math.floor(Math.random() * 10) + 8,
-        ram: Math.floor(Math.random() * 3) + 40,
-      });
       loadData();
     }, 3000);
 
@@ -104,10 +114,20 @@ export const SuperAdminPanel: React.FC = () => {
     const handleDbUpdate = () => loadData();
     window.addEventListener(DB_UPDATE_EVENT, handleDbUpdate);
 
+    // Handle Escape key to cancel modals
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveConfirmation(null);
+        setSelectedGroup(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
       clearInterval(interval);
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener(DB_UPDATE_EVENT, handleDbUpdate);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
@@ -177,9 +197,13 @@ export const SuperAdminPanel: React.FC = () => {
     }
   };
 
-  // Reported QR Handlers
-  const handleAcceptReport = (id: string, url: string, threatCategory?: string) => {
-    const updatedReports = reportedQRs.map(r => r.id === id ? { ...r, status: 'approved' as const } : r);
+  // Grouped QR Handlers
+  const handleAcceptGroup = (url: string, threatCategory?: string) => {
+    const updatedReports = reportedQRs.map(r => 
+      r.url.trim().toLowerCase() === url.trim().toLowerCase() 
+        ? { ...r, status: 'approved' as const } 
+        : r
+    );
     setReportedQRs(updatedReports);
     localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
     notifyDbUpdate('qrisk-reported-qrs');
@@ -198,24 +222,60 @@ export const SuperAdminPanel: React.FC = () => {
       setMaliciousDB(updatedDB);
       notifyDbUpdate('qrisk-malicious-database');
     }
-    alert('Report approved! URL has been added to the Malicious QR Database and blocked globally.');
   };
 
-  const handleRejectReport = (id: string) => {
-    const updatedReports = reportedQRs.map(r => r.id === id ? { ...r, status: 'rejected' as const } : r);
+  const handleRejectGroup = (url: string) => {
+    const updatedReports = reportedQRs.map(r => 
+      r.url.trim().toLowerCase() === url.trim().toLowerCase() 
+        ? { ...r, status: 'rejected' as const } 
+        : r
+    );
     setReportedQRs(updatedReports);
     localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
     notifyDbUpdate('qrisk-reported-qrs');
-    alert('Report rejected.');
   };
 
-  const handleDeleteReport = (id: string) => {
-    if (window.confirm('Are you sure you want to permanently delete this report entry?')) {
-      const updatedReports = reportedQRs.filter(r => r.id !== id);
-      setReportedQRs(updatedReports);
-      localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
-      notifyDbUpdate('qrisk-reported-qrs');
+  const handleDeleteGroup = (url: string) => {
+    const updatedReports = reportedQRs.filter(r => 
+      r.url.trim().toLowerCase() !== url.trim().toLowerCase()
+    );
+    setReportedQRs(updatedReports);
+    localStorage.setItem('qrisk-reported-qrs', JSON.stringify(updatedReports));
+    notifyDbUpdate('qrisk-reported-qrs');
+  };
+
+  const confirmAction = () => {
+    if (!activeConfirmation) return;
+    const { type, url, threatCategory } = activeConfirmation;
+    if (type === 'approve') {
+      handleAcceptGroup(url, threatCategory);
+      alert('Report approved! URL has been added to the Malicious QR Database and blocked globally.');
+    } else if (type === 'reject') {
+      handleRejectGroup(url);
+      alert('Report rejected.');
+    } else if (type === 'delete') {
+      handleDeleteGroup(url);
+      alert('Report and associated logs permanently deleted.');
     }
+    
+    // Auto-update SelectedGroup details if open
+    if (selectedGroup && selectedGroup.url.trim().toLowerCase() === url.trim().toLowerCase()) {
+      if (type === 'delete') {
+        setSelectedGroup(null);
+      } else {
+        const nextStatus = type === 'approve' ? ('approved' as const) : ('rejected' as const);
+        setSelectedGroup(prev => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            status: nextStatus,
+            reports: prev.reports.map(r => ({ ...r, status: nextStatus }))
+          };
+        });
+      }
+    }
+    
+    setActiveConfirmation(null);
   };
 
   const handleAddMalicious = (e: React.FormEvent) => {
@@ -252,6 +312,92 @@ export const SuperAdminPanel: React.FC = () => {
     }
   };
 
+  // Grouped Reports calculation
+  const groupedReports = React.useMemo(() => {
+    const groupsMap = new Map<string, ReportedQR[]>();
+    
+    reportedQRs.forEach(r => {
+      const key = (r.url || '').trim().toLowerCase();
+      if (!key) return;
+      const existing = groupsMap.get(key) || [];
+      existing.push(r);
+      groupsMap.set(key, existing);
+    });
+
+    const list: GroupedReport[] = [];
+    groupsMap.forEach((reports, key) => {
+      const displayUrl = reports[0].url;
+
+      let status: 'pending' | 'approved' | 'rejected' = 'rejected';
+      if (reports.some(r => r.status === 'approved')) {
+        status = 'approved';
+      } else if (reports.some(r => r.status === 'pending')) {
+        status = 'pending';
+      }
+
+      const uniqueEmails = new Set(reports.map(r => (r.reportedBy || r.reporterEmail || '').trim().toLowerCase()));
+      const uniqueReportersCount = uniqueEmails.size;
+
+      list.push({
+        url: displayUrl,
+        reportCount: reports.length,
+        uniqueReportersCount,
+        status,
+        reports
+      });
+    });
+
+    return list;
+  }, [reportedQRs]);
+
+  const filteredGroups = React.useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return groupedReports;
+
+    return groupedReports.filter(group => {
+      if (group.url.toLowerCase().includes(query)) return true;
+      return group.reports.some(r => 
+        (r.reporterName || '').toLowerCase().includes(query) ||
+        (r.reportedBy || r.reporterEmail || '').toLowerCase().includes(query) ||
+        (r.reportReason || '').toLowerCase().includes(query)
+      );
+    });
+  }, [groupedReports, searchQuery]);
+
+  const sortedGroups = React.useMemo(() => {
+    const getGroupNewestTimestamp = (g: GroupedReport) => {
+      if (g.reports.length === 0) return 0;
+      return Math.max(...g.reports.map(r => new Date(r.timestamp).getTime()));
+    };
+
+    return [...filteredGroups].sort((a, b) => {
+      switch (sortBy) {
+        case 'most-reported':
+          return b.reportCount - a.reportCount;
+        case 'least-reported':
+          return a.reportCount - b.reportCount;
+        case 'newest':
+          return getGroupNewestTimestamp(b) - getGroupNewestTimestamp(a);
+        case 'oldest':
+          return getGroupNewestTimestamp(a) - getGroupNewestTimestamp(b);
+        case 'pending-first':
+          if (a.status === 'pending' && b.status !== 'pending') return -1;
+          if (a.status !== 'pending' && b.status === 'pending') return 1;
+          return 0;
+        case 'approved-first':
+          if (a.status === 'approved' && b.status !== 'approved') return -1;
+          if (a.status !== 'approved' && b.status === 'approved') return 1;
+          return 0;
+        case 'rejected-first':
+          if (a.status === 'rejected' && b.status !== 'rejected') return -1;
+          if (a.status !== 'rejected' && b.status === 'rejected') return 1;
+          return 0;
+        default:
+          return 0;
+      }
+    });
+  }, [filteredGroups, sortBy]);
+
   // Stats calculation
   const filteredUsers = users.filter(u => 
     (u.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -261,11 +407,6 @@ export const SuperAdminPanel: React.FC = () => {
   const filteredLogs = scanLogs.filter(log => 
     log.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
     log.threatAnalysis.level.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const filteredReports = reportedQRs.filter(r => 
-    r.url.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    r.reportedBy.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const getBadgeColor = (level: ThreatLevel) => {
@@ -334,33 +475,6 @@ export const SuperAdminPanel: React.FC = () => {
               <span>{label}</span>
             </button>
           ))}
-
-          {/* System status metrics box */}
-          <div className="mt-8 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-4">
-            <h4 className="text-xs font-semibold text-slate-400 uppercase tracking-wider">System Load</h4>
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Node CPU</span>
-                <span className="font-semibold">{systemLoad.cpu}%</span>
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-red-500 h-full rounded-full transition-all duration-1000" style={{ width: `${systemLoad.cpu}%` }}></div>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Database Size</span>
-                <span className="font-semibold">{systemLoad.ram}%</span>
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-indigo-500 h-full rounded-full transition-all duration-1000" style={{ width: `${systemLoad.ram}%` }}></div>
-              </div>
-            </div>
-            <div className="text-[10px] text-slate-500 flex items-center space-x-1">
-              <Activity className="w-3 h-3 text-green-500 animate-pulse" />
-              <span>System engine running stable</span>
-            </div>
-          </div>
         </aside>
 
         {/* Dashboard Display Screens */}
@@ -562,15 +676,37 @@ export const SuperAdminPanel: React.FC = () => {
                 <p className="text-sm text-slate-400">Review reported links and evidence. Approving a report adds the URL to the verified Malicious QR Database.</p>
               </div>
 
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search reports by URL, reporter, or reason..."
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-white placeholder-slate-500 focus:border-red-500 outline-none text-sm transition-all"
-                />
+              {/* Filters and Search */}
+              <div className="flex flex-col md:flex-row gap-4 items-stretch md:items-center justify-between">
+                {/* Search Bar */}
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search reports by URL, reporter name/email, or reason..."
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-white placeholder-slate-500 focus:border-red-500 outline-none text-sm transition-all"
+                  />
+                </div>
+                
+                {/* Sorting Select */}
+                <div className="flex items-center space-x-2 shrink-0">
+                  <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Sort By:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-slate-200 text-sm outline-none focus:border-red-500 transition-all cursor-pointer"
+                  >
+                    <option value="most-reported">Most Reported</option>
+                    <option value="least-reported">Least Reported</option>
+                    <option value="newest">Newest Report</option>
+                    <option value="oldest">Oldest Report</option>
+                    <option value="pending-first">Pending First</option>
+                    <option value="approved-first">Approved First</option>
+                    <option value="rejected-first">Rejected First</option>
+                  </select>
+                </div>
               </div>
 
               {/* Reports Table */}
@@ -578,63 +714,65 @@ export const SuperAdminPanel: React.FC = () => {
                 <table className="w-full text-left border-collapse min-w-[700px]">
                   <thead>
                     <tr className="border-b border-slate-800 bg-slate-900/30 text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                      <th className="px-5 py-3">Reported URL & Comments</th>
-                      <th className="px-5 py-3">Report Reason</th>
-                      <th className="px-5 py-3">Reporter Account Details</th>
+                      <th className="px-5 py-3">QR Code / URL</th>
+                      <th className="px-5 py-3 text-center">Report Count</th>
                       <th className="px-5 py-3 text-center">Status</th>
                       <th className="px-5 py-3 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/80 text-sm">
-                    {filteredReports.length > 0 ? (
-                      filteredReports.map((report) => (
-                        <tr key={report.id} className="hover:bg-slate-900/40 transition-colors">
-                          <td className="px-5 py-3">
-                            <div className="font-mono text-xs max-w-[280px] break-all text-slate-300">{report.url}</div>
-                            {report.comments && (
-                              <div className="text-xs text-slate-400 mt-1.5 italic bg-slate-950 p-2 rounded border border-slate-800/80">
-                                <span className="font-bold text-[10px] text-slate-500 uppercase">Comments: </span>
-                                "{report.comments}"
-                              </div>
-                            )}
+                    {sortedGroups.length > 0 ? (
+                      sortedGroups.map((group) => (
+                        <tr key={group.url} className="hover:bg-slate-900/40 transition-colors">
+                          <td className="px-5 py-4">
+                            <button 
+                              onClick={() => setSelectedGroup(group)}
+                              className="font-mono text-xs text-left text-blue-400 hover:text-blue-300 font-semibold break-all max-w-[400px] hover:underline"
+                            >
+                              {group.url}
+                            </button>
                           </td>
-                          <td className="px-5 py-3">
-                            <div className="text-slate-300 font-semibold">{report.reportReason || 'Phishing / Scam'}</div>
-                            <div className="text-[10px] text-slate-500 mt-0.5">{new Date(report.timestamp).toLocaleString()}</div>
+                          <td className="px-5 py-4 text-center">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800/80 text-slate-300 border border-slate-700">
+                              {group.reportCount}
+                            </span>
                           </td>
-                          <td className="px-5 py-3">
-                            <div className="text-slate-300 font-medium">{report.reporterName || 'Standard User'}</div>
-                            <div className="text-xs text-slate-500 mt-0.5">{report.reportedBy}</div>
-                          </td>
-                          <td className="px-5 py-3 text-center">
-                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold border ${
-                              report.status === 'approved'
+                          <td className="px-5 py-4 text-center">
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold border uppercase ${
+                              group.status === 'approved'
                                 ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                                : report.status === 'rejected'
+                                : group.status === 'rejected'
                                   ? 'bg-slate-800 text-slate-500 border-slate-700'
                                   : 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
                             }`}>
-                              {report.status.toUpperCase()}
+                              {group.status}
                             </span>
                           </td>
-                          <td className="px-5 py-3 text-center">
+                          <td className="px-5 py-4 text-center">
                             <div className="flex items-center justify-center space-x-2">
                               <button
-                                onClick={() => setSelectedReport(report)}
+                                onClick={() => setSelectedGroup(group)}
                                 className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded text-xs transition-colors"
                               >
-                                Details
+                                View Details
                               </button>
-                              {report.status === 'pending' && (
+                              {group.status === 'pending' && (
                                 <>
                                   <button
-                                    onClick={() => handleAcceptReport(report.id, report.url, report.reportReason)}
+                                    onClick={() => setActiveConfirmation({
+                                      type: 'approve',
+                                      url: group.url,
+                                      threatCategory: group.reports[0]?.reportReason
+                                    })}
                                     className="px-2.5 py-1 bg-red-600/20 hover:bg-red-600 hover:text-white text-red-400 border border-red-500/30 rounded text-xs transition-colors whitespace-nowrap"
                                   >
                                     Approve & Block
                                   </button>
                                   <button
-                                    onClick={() => handleRejectReport(report.id)}
+                                    onClick={() => setActiveConfirmation({
+                                      type: 'reject',
+                                      url: group.url
+                                    })}
                                     className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded text-xs transition-colors"
                                   >
                                     Reject
@@ -642,9 +780,12 @@ export const SuperAdminPanel: React.FC = () => {
                                 </>
                               )}
                               <button
-                                onClick={() => handleDeleteReport(report.id)}
+                                onClick={() => setActiveConfirmation({
+                                  type: 'delete',
+                                  url: group.url
+                                })}
                                 className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded transition-all"
-                                title="Delete entry"
+                                title="Delete group"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -654,7 +795,7 @@ export const SuperAdminPanel: React.FC = () => {
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={5} className="px-5 py-8 text-center text-slate-500 text-sm">No reported QR codes found.</td>
+                        <td colSpan={4} className="px-5 py-8 text-center text-slate-500 text-sm">No reported QR codes found.</td>
                       </tr>
                     )}
                   </tbody>
@@ -867,130 +1008,227 @@ export const SuperAdminPanel: React.FC = () => {
         </main>
       </div>
 
-      {selectedReport && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-6 shadow-2xl relative">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+      {selectedGroup && (
+        <div 
+          className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setSelectedGroup(null)}
+        >
+          <div 
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-2xl w-full p-6 space-y-6 shadow-2xl relative flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-800 pb-4 shrink-0">
               <h3 className="text-lg font-bold text-white flex items-center space-x-2">
                 <ShieldAlert className="w-5 h-5 text-red-500" />
-                <span>Report Investigation Details</span>
+                <span>Reported QR Investigation</span>
               </h3>
               <button
-                onClick={() => setSelectedReport(null)}
+                onClick={() => setSelectedGroup(null)}
                 className="text-slate-400 hover:text-white transition-colors font-bold text-lg"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
+            {/* Modal Body */}
+            <div className="space-y-6 overflow-y-auto pr-1 flex-1">
               <div>
                 <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reported Content / URL</label>
                 <code className="block text-xs bg-slate-950 border border-slate-850 p-3 rounded-lg text-red-400 break-all font-mono mt-1">
-                  {selectedReport.url}
+                  {selectedGroup.url}
                 </code>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {/* Summary Stats */}
+              <div className="grid grid-cols-3 gap-4 border-t border-slate-800 pt-4">
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reporter</label>
-                  <div className="text-sm font-semibold text-slate-200 mt-1">{selectedReport.reporterName || 'Guest User'}</div>
-                  <div className="text-xs text-slate-500 mt-0.5">{selectedReport.reportedBy}</div>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Date & Time</label>
-                  <div className="text-sm font-semibold text-slate-200 mt-1">
-                    {new Date(selectedReport.timestamp).toLocaleString()}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 border-t border-slate-800 pt-4">
-                <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reason</label>
-                  <div className="text-sm font-semibold text-slate-200 mt-1">{selectedReport.reportReason || 'Phishing / Scam'}</div>
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Scan Threat Score</label>
-                  <div className="flex items-center space-x-2 mt-1">
-                    <span className={`text-sm font-bold ${
-                      selectedReport.riskScore !== undefined && selectedReport.riskScore > 75 
-                        ? 'text-red-500' 
-                        : selectedReport.riskScore !== undefined && selectedReport.riskScore > 40 
-                          ? 'text-yellow-500' 
-                          : 'text-green-500'
-                    }`}>
-                      {selectedReport.riskScore !== undefined ? `${selectedReport.riskScore}/100` : '0/100'}
-                    </span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase border ${
-                      selectedReport.threatLevel === 'dangerous'
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Current Status</label>
+                  <div className="mt-1">
+                    <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold border uppercase inline-block ${
+                      selectedGroup.status === 'approved'
                         ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                        : selectedReport.threatLevel === 'warning'
-                          ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
-                          : 'bg-green-500/10 text-green-400 border-green-500/20'
+                        : selectedGroup.status === 'rejected'
+                          ? 'bg-slate-850 text-slate-500 border-slate-700'
+                          : 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
                     }`}>
-                      {selectedReport.threatLevel || 'SAFE'}
+                      {selectedGroup.status}
                     </span>
                   </div>
                 </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Total Reports</label>
+                  <div className="text-lg font-bold text-slate-200 mt-0.5">{selectedGroup.reportCount}</div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Unique Reporters</label>
+                  <div className="text-lg font-bold text-slate-200 mt-0.5">{selectedGroup.uniqueReportersCount}</div>
+                </div>
               </div>
 
-              {selectedReport.comments && (
-                <div className="border-t border-slate-800 pt-4">
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Reporter Comments</label>
-                  <div className="text-xs bg-slate-950 p-3 rounded-lg border border-slate-850 mt-1 italic text-slate-300">
-                    "{selectedReport.comments}"
-                  </div>
-                </div>
-              )}
-
-              {selectedReport.reasons && selectedReport.reasons.length > 0 && (
-                <div className="border-t border-slate-800 pt-4 space-y-2">
-                  <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">Detected Threat Indicators</label>
-                  <div className="space-y-1.5 mt-1">
-                    {selectedReport.reasons.map((reason, idx) => (
-                      <div key={idx} className="flex items-start space-x-2 bg-slate-950/40 p-2 rounded border border-slate-850 text-xs text-slate-400">
-                        <span className="text-yellow-500 shrink-0">⚠️</span>
-                        <span>{reason}</span>
+              {/* List of Individual Reports */}
+              <div className="border-t border-slate-800 pt-4 space-y-4">
+                <label className="text-[10px] font-bold uppercase text-slate-500 tracking-wider">
+                  Individual Reports ({selectedGroup.reports.length})
+                </label>
+                <div className="space-y-4 max-h-[350px] overflow-y-auto pr-1">
+                  {selectedGroup.reports.map((report, idx) => (
+                    <div 
+                      key={report.id || idx} 
+                      className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl space-y-3"
+                    >
+                      <div className="flex justify-between items-start">
+                        <div>
+                          <div className="font-semibold text-slate-200 text-sm">
+                            {report.reporterName || 'Guest User'}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5">{report.reportedBy || report.reporterEmail || 'guest@qrisk.com'}</div>
+                        </div>
+                        <div className="text-[10px] text-slate-500 text-right">
+                          {new Date(report.timestamp).toLocaleString()}
+                        </div>
                       </div>
-                    ))}
-                  </div>
+                      
+                      <div className="grid grid-cols-2 gap-4 border-t border-slate-850/80 pt-2">
+                        <div>
+                          <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Reason</span>
+                          <span className="text-xs text-slate-300 font-medium">{report.reportReason || 'Phishing / Scam'}</span>
+                        </div>
+                        {report.riskScore !== undefined && (
+                          <div>
+                            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Scan Risk Score</span>
+                            <span className={`text-xs font-bold ${
+                              report.riskScore > 75 
+                                ? 'text-red-400' 
+                                : report.riskScore > 40 
+                                  ? 'text-yellow-400' 
+                                  : 'text-green-400'
+                            }`}>{report.riskScore}/100</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {report.comments && (
+                        <div className="bg-slate-900 border border-slate-850 p-2.5 rounded text-xs text-slate-300 italic">
+                          <span className="font-bold text-[9px] text-slate-500 uppercase tracking-wider not-italic block mb-0.5">Comments:</span>
+                          "{report.comments}"
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
-              )}
+              </div>
             </div>
 
-            <div className="flex gap-3 border-t border-slate-800 pt-4">
+            {/* Modal Actions */}
+            <div className="flex gap-3 border-t border-slate-800 pt-4 shrink-0">
               <button
                 type="button"
-                onClick={() => setSelectedReport(null)}
+                onClick={() => setSelectedGroup(null)}
                 className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-lg text-xs font-semibold transition-all"
               >
                 Close
               </button>
-              {selectedReport.status === 'pending' && (
+              {selectedGroup.status === 'pending' && (
                 <>
                   <button
                     type="button"
-                    onClick={() => {
-                      handleAcceptReport(selectedReport.id, selectedReport.url, selectedReport.reportReason);
-                      setSelectedReport(null);
-                    }}
+                    onClick={() => setActiveConfirmation({
+                      type: 'approve',
+                      url: selectedGroup.url,
+                      threatCategory: selectedGroup.reports[0]?.reportReason
+                    })}
                     className="flex-1 bg-red-600 hover:bg-red-700 text-white py-2.5 rounded-lg text-xs font-semibold transition-all border border-red-500/30"
                   >
                     Approve & Block
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      handleRejectReport(selectedReport.id);
-                      setSelectedReport(null);
-                    }}
+                    onClick={() => setActiveConfirmation({
+                      type: 'reject',
+                      url: selectedGroup.url
+                    })}
                     className="flex-1 bg-slate-750 hover:bg-slate-700 text-slate-200 py-2.5 rounded-lg text-xs font-semibold transition-all border border-slate-650"
                   >
                     Reject
                   </button>
                 </>
               )}
+              <button
+                type="button"
+                onClick={() => setActiveConfirmation({
+                  type: 'delete',
+                  url: selectedGroup.url
+                })}
+                className="px-3 bg-red-950/20 hover:bg-red-900/40 text-red-400 hover:text-red-300 border border-red-900/30 py-2.5 rounded-lg text-xs font-semibold transition-all"
+                title="Delete this report group"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      {activeConfirmation && (
+        <div 
+          className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setActiveConfirmation(null)}
+        >
+          <div 
+            className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-6 shadow-2xl relative animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Title */}
+            <div>
+              <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                <ShieldAlert className={`w-5 h-5 ${activeConfirmation.type === 'approve' ? 'text-blue-500' : 'text-red-500'}`} />
+                <span>
+                  {activeConfirmation.type === 'approve' && 'Confirm Approval'}
+                  {activeConfirmation.type === 'reject' && 'Confirm Rejection'}
+                  {activeConfirmation.type === 'delete' && 'Confirm Deletion'}
+                </span>
+              </h3>
+            </div>
+
+            {/* Message */}
+            <p className="text-sm text-slate-300 leading-relaxed font-medium">
+              {activeConfirmation.type === 'approve' && 'Are you sure you want to approve this report and add this QR code to the global malicious database? Once approved, this QR code will be flagged as dangerous for all users.'}
+              {activeConfirmation.type === 'reject' && 'Are you sure you want to reject this report? This QR code will not be added to the malicious database.'}
+              {activeConfirmation.type === 'delete' && 'Are you sure you want to permanently delete this report and all associated user reports? This action cannot be undone.'}
+            </p>
+
+            {/* Selected QR Display */}
+            <div className="bg-slate-950 border border-slate-850 p-3 rounded-lg">
+              <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Target QR Code / URL</span>
+              <code className="text-xs text-slate-400 break-all font-mono">{activeConfirmation.url}</code>
+            </div>
+
+            {/* Buttons */}
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setActiveConfirmation(null)}
+                className="flex-1 bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 rounded-lg text-xs font-semibold transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmAction}
+                className={`flex-1 text-white py-2.5 rounded-lg text-xs font-semibold transition-all border ${
+                  activeConfirmation.type === 'approve' 
+                    ? 'bg-blue-600 hover:bg-blue-700 border-blue-500/30' 
+                    : activeConfirmation.type === 'reject' 
+                      ? 'bg-amber-600 hover:bg-amber-700 border-amber-500/30' 
+                      : 'bg-red-600 hover:bg-red-700 border-red-500/30'
+                }`}
+              >
+                {activeConfirmation.type === 'approve' && 'Yes, Approve & Block'}
+                {activeConfirmation.type === 'reject' && 'Yes, Reject'}
+                {activeConfirmation.type === 'delete' && 'Yes, Delete'}
+              </button>
             </div>
           </div>
         </div>

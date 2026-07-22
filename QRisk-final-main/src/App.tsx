@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Shield, Scan, History, Settings, CheckCircle, AlertTriangle, XCircle, Camera, Upload, Loader, LogOut, Plus, Trash2 } from 'lucide-react';
 import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
-import LanguageSelector from './components/LanguageSelector';
+
 import QRScanner from './components/QRScanner';
 import ThreatAnalysis from './components/ThreatAnalysis';
 import ScanHistory from './components/ScanHistory';
@@ -12,13 +12,13 @@ import { ForgotPasswordPage } from './components/Auth/ForgotPasswordPage';
 import { GuestPage } from './components/Auth/GuestPage';
 import { AdminLoginPage } from './components/Auth/AdminLoginPage';
 import { SuperAdminPanel } from './components/SuperAdminPanel';
-import { ScanResult, ThreatLevel, Language } from './types';
+import { ScanResult, ThreatLevel } from './types';
 import { quickScan, deepScan, getSafeDomains } from './utils/threatAnalysis';
 import { notifyDbUpdate } from './utils/dbEvents';
 import { Browser } from '@capacitor/browser';
 
 function AppContent() {
-  const { language, setLanguage, t } = useLanguage();
+  const { t } = useLanguage();
   
   const { user, isAuthenticated, isGuest, guestScanCount, incrementGuestScanCount, logout } = useAuth();
   const [hash, setHash] = useState(() => window.location.hash || '#/login');
@@ -73,20 +73,12 @@ function AppContent() {
     }
   }, [user, hash]);
 
-  const [showLanguageSelector, setShowLanguageSelector] = useState(() => {
-    return !localStorage.getItem('qrisk-language');
-  });
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
   const [currentResult, setCurrentResult] = useState<ScanResult | null>(null);
   const [scanMode, setScanMode] = useState<'camera' | 'upload' | 'text'>('camera');
   const [manualUrl, setManualUrl] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
-
-  const handleLanguageSelect = (selectedLanguage: Language) => {
-    setLanguage(selectedLanguage);
-    setShowLanguageSelector(false);
-  };
 
   useEffect(() => {
     setCurrentResult(null);
@@ -129,9 +121,7 @@ function AppContent() {
     }
   }, [user, isGuest]);
 
-  if (showLanguageSelector) {
-    return <LanguageSelector onLanguageSelect={handleLanguageSelect} />;
-  }
+
 
   // Admin login portal — always accessible regardless of auth state
   if (hash === '#/admin-login') {
@@ -561,29 +551,8 @@ function AppContent() {
           <div className="bg-slate-800/50 backdrop-blur-lg rounded-2xl p-8 md:p-10 border border-slate-700 max-w-3xl mx-auto shadow-xl">
             <h2 className="text-3xl font-bold text-white mb-8">{t('settingsTitle')}</h2>
             <div className="space-y-8">
-              <div>
-                <label className="block text-base font-semibold text-slate-300 mb-3">
-                  {t('language')}
-                </label>
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as Language)}
-                  className="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-2.5 text-white text-base focus:ring-2 focus:ring-blue-500 outline-none"
-                >
-                  <option value="en">English</option>
-                  <option value="ne">नेपाली</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-base font-semibold text-slate-300 mb-3">
-                  {t('threatDetectionSensitivity')}
-                </label>
-                <select className="w-full bg-slate-700 border border-slate-600 rounded-xl px-4 py-2.5 text-white text-base focus:ring-2 focus:ring-blue-500 outline-none">
-                  <option>{t('high')}</option>
-                  <option>{t('medium')}</option>
-                  <option>{t('low')}</option>
-                </select>
-              </div>
+
+
               <div>
                 <label className="flex items-center space-x-3.5 cursor-pointer select-none">
                   <input type="checkbox" className="rounded bg-slate-700 border-slate-600 w-5 h-5 text-blue-600 focus:ring-blue-500" defaultChecked />

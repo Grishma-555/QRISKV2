@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { Language, LanguageContextType } from '../types';
 import { getTranslation } from '../utils/translations';
 
@@ -17,18 +17,13 @@ interface LanguageProviderProps {
 }
 
 export const LanguageProvider: React.FC<LanguageProviderProps> = ({ children }) => {
-  const [language, setLanguage] = useState<Language>(() => {
-    const saved = localStorage.getItem('qrisk-language');
-    return (saved as Language) || 'en';
-  });
-
-  useEffect(() => {
-    localStorage.setItem('qrisk-language', language);
-  }, [language]);
+  const [language] = useState<Language>('en');
 
   const t = (key: string): string => {
     return getTranslation(language, key);
   };
+
+  const setLanguage = () => {};
 
   const value: LanguageContextType = {
     language,
